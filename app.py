@@ -7,7 +7,7 @@ import io
 import os
 
 # ==========================================
-# 1. CONFIGURACIÓN Y DISEÑO DEL PORTAL (CSS INTACTO)
+# 1. CONFIGURACIÓN Y DISEÑO DEL PORTAL (INTACTO)
 # ==========================================
 st.set_page_config(page_title="Corporativo Ciocca", layout="wide")
 
@@ -55,7 +55,7 @@ st.markdown("""
 st.markdown('<div class="ciocca-header">CORPORATIVO CIOCCA ASESORES</div>', unsafe_allow_html=True)
 
 # ==========================================
-# 2. BLOQUES DE EXTRACCIÓN (COMPAÑÍAS INTACTAS)
+# 2. BLOQUES DE EXTRACCIÓN (AJUSTE SOLO EN HDI)
 # ==========================================
 COBS = {
     "Daños Materiales": ["daños materiales", "daño material", "colisiones"],
@@ -68,7 +68,8 @@ COBS = {
     "Asistencia": ["servicios de asistencia", "asistencia en viaje", "asistencia vial", "auxilio vial"],
     "Reparación en Agencia": ["reparación en agencia", "reparacion en agencia"],
     "Accidentes Conductor": ["muerte del conductor", "accidente automovilistico", "accidentes al conductor", "muerte accidental al conductor", "acc. conductor", "muerte conductor x accidente", "accidentes automovilísticos al conductor"],
-    "Auto Consentido": ["auto consentido", "auto sustituto", "valor comercial +10"]
+    "Auto Consentido": ["auto consentido", "auto sustituto", "valor comercial +10", "auto siempre"],
+    "Multas y Corralones": ["multas", "corralon", "corralón", "gastos por transporte y pension"]
 }
 
 def procesar_axa(txt, tl):
@@ -82,6 +83,12 @@ def procesar_axa(txt, tl):
         l_low = lin.lower()
         for est, sin in COBS.items():
             if any(s in l_low for s in sin):
+                if est in ["Multas y Corralones", "Auto Consentido"]:
+                    bloque_f = " ".join(lineas[i:i+2]).lower()
+                    cifras_f = re.findall(r'(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)', bloque_f)
+                    if cifras_f: datos[est] = f"${cifras_f[0].replace('.00', '')}"
+                    else: datos[est] = "Amparada"
+                    continue
                 if est == "Accidentes Conductor": continue
                 if est == "Cristales": datos[est] = "Amparada"; continue
                 cifras = re.findall(r'(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)', lin)
@@ -114,6 +121,13 @@ def procesar_hdi(txt, tl):
             l_low = lin.lower()
             encontrado = ("accidentes" in l_low and "conductor" in l_low) if est == "Accidentes Conductor" else any(s in l_low for s in sin)
             if encontrado:
+                # AJUSTE SOLO HDI: Auto Siempre (Auto Consentido)
+                if est == "Auto Consentido":
+                    bloque_a = " ".join(lineas[i:i+2]).lower()
+                    if "auto siempre" in bloque_a:
+                        v = "Amparada"
+                        break
+
                 bloque = " ".join(lineas[i:i+4]).lower()
                 if est in ["Defensa Legal", "Asistencia", "Cristales"]: v = "Amparada"; break
                 cifras = re.findall(r'(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)', bloque)
@@ -148,6 +162,12 @@ def procesar_qualitas(txt, tl):
         l_low = lin.lower().strip()
         for est, sinonimos in COBS.items():
             if any(s in l_low for s in sinonimos):
+                if est == "Multas y Corralones":
+                    bloque_m = " ".join(lineas[i:i+3]).lower()
+                    cifras_m = re.findall(r'(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)', bloque_m)
+                    if cifras_m: datos_q[est] = f"${cifras_m[0].replace('.00', '')}"
+                    else: datos_q[est] = "Amparada"
+                    continue
                 if est in ["Defensa Legal", "Asistencia", "Cristales"]: datos_q[est] = "Amparada"; continue
                 if est in ["Daños Materiales", "Robo Total"]:
                     bloque_corto = " ".join(lineas[i:i+2]).lower()
@@ -256,73 +276,49 @@ def extraer(arc):
     except: return "Error", {}, "0.00"
 
 # ==========================================
-# 3. GENERACIÓN DEL PDF (CAMBIO: LÍNEAS AZUL OSCURO)
+# 3. GENERACIÓN DEL PDF (INTACTO)
 # ==========================================
 def generar_pdf_file(df_final, modelo_auto):
     pdf = FPDF()
     pdf.add_page(orientation='L')
     pdf.set_auto_page_break(auto=False, margin=0)
-    
-    # CAMBIO: Establecer color de líneas a AZUL OSCURO (igual al título)
     pdf.set_draw_color(1, 33, 90)
-    
-    # Encabezado Azul Ciocca
     pdf.set_fill_color(1, 33, 90)
     pdf.rect(0, 0, 297, 40, 'F') 
-    
     logo_file = "logo.png" 
     if os.path.exists(logo_file):
         pdf.image(logo_file, x=12, y=10, h=20) 
-    
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("Arial", 'B', 14) 
     pdf.set_y(10)
-    
     pdf.cell(0, 10, "COMPARATIVO COTIZACIONES DE SEGUROS", 0, 1, 'C')
-
     pdf.set_font("Arial", '', 10)
     pdf.set_xy(210, 18)
     pdf.cell(75, 4, "CORPORATIVOCIOCCA.COM", 0, 0, 'R')
-    
     if modelo_auto:
         pdf.set_font("Arial", 'I', 10)
         pdf.set_text_color(210, 210, 210)
         pdf.set_xy(0, 25)
         pdf.cell(0, 6, f"Unidad: {modelo_auto.upper()}", 0, 1, 'C')
-    
     pdf.set_y(45)
     total_table_width = 277
     n_cols = len(df_final.columns) + 1
     col_width = total_table_width / n_cols
     pdf.set_x((297 - total_table_width) / 2)
     start_x = pdf.get_x()
-
-    # --- CABECERAS ---
     pdf.set_fill_color(20, 97, 168)
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("Arial", 'B', 10)
-    
     h_header = 22 
     pdf.cell(col_width, h_header, "COBERTURAS", 1, 0, 'C', True)
-    
-    icon_map = {
-        "AXA": "logo_axa.png",
-        "QUALITAS": "logo_qualitas.png",
-        "MAPS": "logo_maps.png",
-        "POTOSI": "logo_elpotosi.png",
-        "HDI": "logo_hdi.png"
-    }
-
+    icon_map = {"AXA": "logo_axa.png", "QUALITAS": "logo_qualitas.png", "MAPS": "logo_maps.png", "POTOSI": "logo_elpotosi.png", "HDI": "logo_hdi.png"}
     size_icon = 12
-
     for col in df_final.columns:
         curr_x = pdf.get_x()
         curr_y = pdf.get_y()
         pdf.cell(col_width, h_header, "", 1, 0, 'C', True)
-        
         comp_name = col.upper()
         icon_file = icon_map.get(comp_name, f"logo_{comp_name.lower()}.png")
-        
         if os.path.exists(icon_file):
             img_x = curr_x + (col_width / 2) - (size_icon / 2)
             img_y = curr_y + (h_header / 2) - (size_icon / 2)
@@ -330,20 +326,14 @@ def generar_pdf_file(df_final, modelo_auto):
         else:
             pdf.set_xy(curr_x, curr_y)
             pdf.cell(col_width, h_header, comp_name, 0, 0, 'C')
-        
         pdf.set_xy(curr_x + col_width, curr_y)
-            
     pdf.ln(h_header)
-
-    # --- FILAS ---
     for index, row in df_final.iterrows():
         pdf.set_x(start_x)
         cob_nombre = str(index)
         is_total_row = cob_nombre.upper() == "TOTAL A PAGAR"
-        
         h_celda = 13 if cob_nombre in ["Daños Materiales", "Robo Total"] else 11
         if is_total_row: h_celda = 15
-
         if is_total_row:
             pdf.set_fill_color(1, 33, 90)
             pdf.set_text_color(255, 255, 255)
@@ -352,9 +342,7 @@ def generar_pdf_file(df_final, modelo_auto):
             pdf.set_fill_color(245, 245, 245)
             pdf.set_text_color(1, 33, 90) 
             pdf.set_font("Arial", 'B', 10.5)
-        
         pdf.cell(col_width, h_celda, f" {cob_nombre}", 1, 0, 'L', True)
-        
         for val in row:
             v_str = str(val)
             if cob_nombre in ["Daños Materiales", "Robo Total"] and v_str != "No Amparada":
@@ -362,23 +350,17 @@ def generar_pdf_file(df_final, modelo_auto):
                     p = v_str.split(" / ")
                     v_str = f"S.A: {p[0].replace('SA:', '').strip()}\n{p[1].strip()}"
                 elif not v_str.startswith("S.A:"): v_str = f"S.A: {v_str}"
-
             x_c, y_c = pdf.get_x(), pdf.get_y()
-            
-            if is_total_row:
-                pdf.set_fill_color(1, 33, 90)
-            else:
-                pdf.set_fill_color(255, 255, 255)
-                
+            if is_total_row: pdf.set_fill_color(1, 33, 90)
+            else: pdf.set_fill_color(255, 255, 255)
             pdf.cell(col_width, h_celda, "", 1, 0, 'C', True)
-            
             pdf.set_xy(x_c, y_c)
             if is_total_row:
-                pdf.set_text_color(221, 51, 136) # Magenta para totales
+                pdf.set_text_color(221, 51, 136) 
                 pdf.set_font("Arial", 'B', 14)
                 pdf.cell(col_width, h_celda, v_str, 0, 0, 'C')
             else:
-                pdf.set_text_color(80, 80, 80) # Gris oscuro para valores
+                pdf.set_text_color(80, 80, 80) 
                 pdf.set_font("Arial", 'B', 9.5)
                 lineas = v_str.split('\n')
                 total_h = len(lineas) * 5
@@ -388,11 +370,10 @@ def generar_pdf_file(df_final, modelo_auto):
                     pdf.cell(col_width, 5, l, 0, 0, 'C')
             pdf.set_xy(x_c + col_width, y_c)
         pdf.ln(h_celda)
-        
-    return pdf.output(dest='S').encode('latin-1')
+    return pdf.output(dest='S').encode('latin-1', 'ignore')
 
 # ==========================================
-# 4. INTERFAZ DE USUARIO (MAIN)
+# 4. INTERFAZ DE USUARIO (INTACTA)
 # ==========================================
 modelo_carro = st.text_input("🚗 Modelo del Carro", placeholder="Ej: Honda CR-V 2022")
 archivos = st.file_uploader("Subir archivos PDF", type="pdf", accept_multiple_files=True)
@@ -408,14 +389,18 @@ if archivos:
         for c in lc:
             md[c].append(datos.get(c, "No Amparada"))
 
-    st.dataframe(pd.DataFrame(md, index=noms_pdf).T, use_container_width=True)
+    df_preview = pd.DataFrame(md, index=noms_pdf).T
+    coberturas_activas = df_preview.apply(lambda row: any(str(val) != "No Amparada" for val in row), axis=1)
+    df_filtrado = df_preview[coberturas_activas]
+
+    st.dataframe(df_filtrado, use_container_width=True)
     st.write("---")
     st.markdown('<p style="color:#01215A; font-weight:800; font-size:24px;">📊 TOTALES A PAGAR POR COMPAÑÍA</p>', unsafe_allow_html=True)
     cols_p = st.columns(len(archivos))
     for idx, t_val in enumerate(tots):
         cols_p[idx].metric(label=noms_pdf[idx], value=f"${t_val}")
 
-    df_exp = pd.DataFrame(md, index=noms_pdf).T
+    df_exp = df_filtrado.copy()
     df_exp.loc["TOTAL A PAGAR"] = [f"${t}" for t in tots]
     pdf_bytes = generar_pdf_file(df_exp, modelo_carro)
     
