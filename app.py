@@ -7,7 +7,7 @@ import io
 import os
 
 # ==========================================
-# 1. CONFIGURACIÓN Y DISEÑO DEL PORTAL (INTACTO)
+# 1. CONFIGURACIÓN Y DISEÑO DEL PORTAL (INACTO)
 # ==========================================
 st.set_page_config(page_title="Corporativo Ciocca", layout="wide")
 
@@ -55,7 +55,7 @@ st.markdown("""
 st.markdown('<div class="ciocca-header">CORPORATIVO CIOCCA ASESORES</div>', unsafe_allow_html=True)
 
 # ==========================================
-# 2. BLOQUES DE EXTRACCIÓN (AJUSTE SOLO EN HDI)
+# 2. BLOQUES DE EXTRACCIÓN (INTACTOS)
 # ==========================================
 COBS = {
     "Daños Materiales": ["daños materiales", "daño material", "colisiones"],
@@ -121,13 +121,11 @@ def procesar_hdi(txt, tl):
             l_low = lin.lower()
             encontrado = ("accidentes" in l_low and "conductor" in l_low) if est == "Accidentes Conductor" else any(s in l_low for s in sin)
             if encontrado:
-                # AJUSTE SOLO HDI: Auto Siempre (Auto Consentido)
                 if est == "Auto Consentido":
                     bloque_a = " ".join(lineas[i:i+2]).lower()
                     if "auto siempre" in bloque_a:
                         v = "Amparada"
                         break
-
                 bloque = " ".join(lineas[i:i+4]).lower()
                 if est in ["Defensa Legal", "Asistencia", "Cristales"]: v = "Amparada"; break
                 cifras = re.findall(r'(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)', bloque)
@@ -149,10 +147,13 @@ def procesar_hdi(txt, tl):
         datos_hdi[est] = v
     if "Daños Materiales" in datos_hdi and datos_hdi["Daños Materiales"] != "No Amparada": datos_hdi["Cristales"] = "Amparada"
     for i, lin in enumerate(lineas):
-        if "total a pagar" in lin.lower():
-            bloque_total = " ".join(lineas[i:i+3]).lower()
-            cifras_t = re.findall(r'(\d{1,3}(?:,\d{3})+(?:\.\d{2}))', bloque_total)
-            if cifras_t: tot_hdi = cifras_t[0]; break
+        l_check = lin.lower()
+        if "total a pagar" in l_check or "totalanual" in l_check.replace(" ",""):
+            bloque_t = " ".join(lineas[i:i+3]).lower()
+            cifras_t = re.findall(r'(\d{1,3}(?:,\d{3})+(?:\.\d{2}))', bloque_t)
+            if cifras_t:
+                tot_hdi = cifras_t[-1]
+                break
     return datos_hdi, tot_hdi
 
 def procesar_qualitas(txt, tl):
@@ -276,100 +277,137 @@ def extraer(arc):
     except: return "Error", {}, "0.00"
 
 # ==========================================
-# 3. GENERACIÓN DEL PDF (INTACTO)
+# 3. GENERACIÓN DEL PDF (MEJORAS VISUALES)
 # ==========================================
+class RoundedPDF(FPDF):
+    def rounded_rect(self, x, y, w, h, r, style=''):
+        k = self.k
+        hp = self.h
+        if style == 'F': op = 'f'
+        elif style == 'FD' or style == 'DF': op = 'B'
+        else: op = 'S'
+        my_arc = 4/3 * (pow(2, 0.5) - 1) * r
+        self._out('%.2f %.2f m' % ((x + r) * k, (hp - y) * k))
+        xc = x + w - r
+        yc = y + r
+        self._out('%.2f %.2f l' % (xc * k, (hp - y) * k))
+        self._arc(xc + r, yc - r, xc + r, yc, xc + my_arc, yc - r, xc + r, yc - my_arc)
+        yc = y + h - r
+        self._out('%.2f %.2f l' % ((x + w) * k, (hp - yc) * k))
+        self._arc(xc + r, yc + r, xc, yc + r, xc + r, yc + my_arc, xc + my_arc, yc + r)
+        xc = x + r
+        self._out('%.2f %.2f l' % (xc * k, (hp - (y + h)) * k))
+        self._arc(xc - r, yc + r, xc - r, yc, xc - my_arc, yc + r, xc - r, yc + my_arc)
+        yc = y + r
+        self._out('%.2f %.2f l' % (x * k, (hp - yc) * k))
+        self._arc(xc - r, yc - r, xc, yc - r, xc - r, yc - my_arc, xc - my_arc, yc - r)
+        self._out(op)
+
+    def _arc(self, x1, y1, x2, y2, x3, y3, x4, y4):
+        hp = self.h
+        k = self.k
+        self._out('%.2f %.2f %.2f %.2f %.2f %.2f c' % (x3 * k, (hp - y3) * k, x4 * k, (hp - y4) * k, x2 * k, (hp - y2) * k))
+
 def generar_pdf_file(df_final, modelo_auto):
-    pdf = FPDF()
+    pdf = RoundedPDF()
     pdf.add_page(orientation='L')
-    pdf.set_auto_page_break(auto=False, margin=0)
-    pdf.set_draw_color(1, 33, 90)
+    pdf.set_fill_color(245, 247, 250)
+    pdf.rect(0, 0, 297, 210, 'F')
+
     pdf.set_fill_color(1, 33, 90)
-    pdf.rect(0, 0, 297, 40, 'F') 
-    logo_file = "logo.png" 
+    pdf.rect(0, 0, 297, 40, 'F')
+    
+    logo_file = "logo.png"
     if os.path.exists(logo_file):
-        pdf.image(logo_file, x=12, y=10, h=20) 
+        pdf.image(logo_file, x=12, y=10.5, h=17.5) 
+    
     pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Arial", 'B', 14) 
-    pdf.set_y(10)
+    pdf.set_font("Arial", 'B', 15)
+    pdf.set_xy(0, 12) 
     pdf.cell(0, 10, "COMPARATIVO COTIZACIONES DE SEGUROS", 0, 1, 'C')
-    pdf.set_font("Arial", '', 10)
+    
+    # Cambio: Quité la 'B' (negrita) para que sea delgada y añadí el link
+    pdf.set_font("Arial", '', 12) 
     pdf.set_xy(210, 18)
-    pdf.cell(75, 4, "CORPORATIVOCIOCCA.COM", 0, 0, 'R')
+    pdf.cell(75, 4, "CORPORATIVOCIOCCA.COM", 0, 0, 'R', link="https://www.corporativociocca.com")
+    
     if modelo_auto:
         pdf.set_font("Arial", 'I', 10)
-        pdf.set_text_color(210, 210, 210)
-        pdf.set_xy(0, 25)
-        pdf.cell(0, 6, f"Unidad: {modelo_auto.upper()}", 0, 1, 'C')
-    pdf.set_y(45)
-    total_table_width = 277
-    n_cols = len(df_final.columns) + 1
-    col_width = total_table_width / n_cols
-    pdf.set_x((297 - total_table_width) / 2)
-    start_x = pdf.get_x()
-    pdf.set_fill_color(20, 97, 168)
-    pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Arial", 'B', 10)
-    h_header = 22 
-    pdf.cell(col_width, h_header, "COBERTURAS", 1, 0, 'C', True)
+        pdf.set_text_color(200, 200, 200)
+        pdf.set_xy(0, 21)
+        pdf.cell(0, 8, f"Unidad: {modelo_auto.upper()}", 0, 1, 'C')
+
+    margin_l = 10
+    total_w = 277
+    n_comp = len(df_final.columns)
+    col_labels_w = 52 
+    card_w = (total_w - col_labels_w - (n_comp * 3)) / n_comp
+    
+    y_start = 50
+    h_row = 11
+    card_h = (len(df_final.index) * h_row) + 24 
+
+    pdf.set_fill_color(255, 255, 255)
+    pdf.rounded_rect(margin_l, y_start, col_labels_w, card_h, 4, 'F')
+    pdf.set_fill_color(240, 242, 245)
+    pdf.rounded_rect(margin_l, y_start, col_labels_w, 20, 4, 'F')
+    pdf.set_text_color(1, 33, 90)
+    pdf.set_font("Arial", 'B', 11) 
+    pdf.set_xy(margin_l, y_start + 7)
+    pdf.cell(col_labels_w, 6, "COBERTURAS", 0, 0, 'C')
+
+    curr_y = y_start + 23 
+    pdf.set_font("Arial", 'B', 10) 
+    for index in df_final.index:
+        if str(index).upper() != "TOTAL A PAGAR":
+            pdf.set_xy(margin_l + 4, curr_y)
+            pdf.cell(col_labels_w - 8, h_row, str(index), 0, 0, 'L')
+            curr_y += h_row
+
     icon_map = {"AXA": "logo_axa.png", "QUALITAS": "logo_qualitas.png", "MAPS": "logo_maps.png", "POTOSI": "logo_elpotosi.png", "HDI": "logo_hdi.png"}
-    size_icon = 12
-    for col in df_final.columns:
-        curr_x = pdf.get_x()
-        curr_y = pdf.get_y()
-        pdf.cell(col_width, h_header, "", 1, 0, 'C', True)
-        comp_name = col.upper()
-        icon_file = icon_map.get(comp_name, f"logo_{comp_name.lower()}.png")
-        if os.path.exists(icon_file):
-            img_x = curr_x + (col_width / 2) - (size_icon / 2)
-            img_y = curr_y + (h_header / 2) - (size_icon / 2)
-            pdf.image(icon_file, x=img_x, y=img_y, w=size_icon, h=size_icon)
+    x_offset = margin_l + col_labels_w + 3
+    
+    for col_name in df_final.columns:
+        pdf.set_fill_color(255, 255, 255)
+        pdf.rounded_rect(x_offset, y_start, card_w, card_h, 4, 'F')
+        pdf.set_fill_color(240, 242, 245)
+        pdf.rounded_rect(x_offset, y_start, card_w, 20, 4, 'F')
+        
+        comp_n = str(col_name).upper()
+        icon_f = icon_map.get(comp_n, f"logo_{comp_n.lower()}.png")
+        if os.path.exists(icon_f):
+            pdf.image(icon_f, x=x_offset + (card_w/2) - 8, y=y_start + 2, w=16)
         else:
-            pdf.set_xy(curr_x, curr_y)
-            pdf.cell(col_width, h_header, comp_name, 0, 0, 'C')
-        pdf.set_xy(curr_x + col_width, curr_y)
-    pdf.ln(h_header)
-    for index, row in df_final.iterrows():
-        pdf.set_x(start_x)
-        cob_nombre = str(index)
-        is_total_row = cob_nombre.upper() == "TOTAL A PAGAR"
-        h_celda = 13 if cob_nombre in ["Daños Materiales", "Robo Total"] else 11
-        if is_total_row: h_celda = 15
-        if is_total_row:
-            pdf.set_fill_color(1, 33, 90)
-            pdf.set_text_color(255, 255, 255)
-            pdf.set_font("Arial", 'B', 13)
-        else:
-            pdf.set_fill_color(245, 245, 245)
-            pdf.set_text_color(1, 33, 90) 
-            pdf.set_font("Arial", 'B', 10.5)
-        pdf.cell(col_width, h_celda, f" {cob_nombre}", 1, 0, 'L', True)
-        for val in row:
-            v_str = str(val)
-            if cob_nombre in ["Daños Materiales", "Robo Total"] and v_str != "No Amparada":
-                if " / " in v_str:
-                    p = v_str.split(" / ")
-                    v_str = f"S.A: {p[0].replace('SA:', '').strip()}\n{p[1].strip()}"
-                elif not v_str.startswith("S.A:"): v_str = f"S.A: {v_str}"
-            x_c, y_c = pdf.get_x(), pdf.get_y()
-            if is_total_row: pdf.set_fill_color(1, 33, 90)
-            else: pdf.set_fill_color(255, 255, 255)
-            pdf.cell(col_width, h_celda, "", 1, 0, 'C', True)
-            pdf.set_xy(x_c, y_c)
-            if is_total_row:
-                pdf.set_text_color(221, 51, 136) 
-                pdf.set_font("Arial", 'B', 14)
-                pdf.cell(col_width, h_celda, v_str, 0, 0, 'C')
-            else:
-                pdf.set_text_color(80, 80, 80) 
-                pdf.set_font("Arial", 'B', 9.5)
-                lineas = v_str.split('\n')
-                total_h = len(lineas) * 5
-                m_top = (h_celda - total_h) / 2
-                for i, l in enumerate(lineas):
-                    pdf.set_xy(x_c, y_c + m_top + (i * 5))
-                    pdf.cell(col_width, 5, l, 0, 0, 'C')
-            pdf.set_xy(x_c + col_width, y_c)
-        pdf.ln(h_celda)
+            pdf.set_xy(x_offset, y_start + 7)
+            pdf.set_font("Arial", 'B', 12) 
+            pdf.set_text_color(1, 33, 90)
+            pdf.cell(card_w, 6, comp_n, 0, 0, 'C')
+            
+        curr_y_card = y_start + 24 
+        for idx_row, val in df_final[col_name].items():
+            if str(idx_row).upper() == "TOTAL A PAGAR": continue
+            v_text = str(val).replace(" / ", "\n")
+            pdf.set_xy(x_offset, curr_y_card)
+            if "No Amparada" in v_text: 
+                pdf.set_text_color(180, 180, 180); pdf.set_font("Arial", '', 9)
+            elif "Amparada" in v_text: 
+                pdf.set_text_color(20, 130, 20); pdf.set_font("Arial", 'B', 9.5)
+            else: 
+                pdf.set_text_color(60, 60, 60); pdf.set_font("Arial", 'B', 9.5)
+            pdf.multi_cell(card_w, 4.5, v_text, 0, 'C')
+            curr_y_card += h_row
+            
+        total_val = df_final.at["TOTAL A PAGAR", col_name]
+        pdf.set_fill_color(1, 33, 90)
+        pdf.rounded_rect(x_offset, y_start + card_h - 15, card_w, 15, 4, 'F')
+        pdf.set_xy(x_offset, y_start + card_h - 15)
+        pdf.set_text_color(255, 255, 255); pdf.set_font("Arial", 'B', 8.5)
+        pdf.cell(card_w, 6, "PRIMA TOTAL", 0, 1, 'C')
+        pdf.set_xy(x_offset, y_start + card_h - 9.5) 
+        pdf.set_text_color(221, 51, 136); pdf.set_font("Arial", 'B', 15) 
+        pdf.cell(card_w, 7, str(total_val), 0, 0, 'C')
+        x_offset += card_w + 3
+
     return pdf.output(dest='S').encode('latin-1', 'ignore')
 
 # ==========================================
